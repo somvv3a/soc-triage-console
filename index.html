@@ -37,6 +37,10 @@
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5V5.5z"/><path d="M8 8h8M8 12h6"/></svg>
         <span data-i18n="nav.guide">How to use</span>
       </button>
+      <button class="nav-item" data-view="rules">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+        <span data-i18n="nav.rules">Rules &amp; intel</span>
+      </button>
     </nav>
 
     <div class="side-foot">
@@ -44,7 +48,6 @@
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
         <span data-i18n="app.privacy">Data stays in this browser</span>
       </div>
-      <button class="btn btn-ghost btn-sm" id="resetBtn" type="button" data-i18n="action.reset">Reset demo data</button>
     </div>
   </aside>
 
@@ -58,6 +61,10 @@
         <input id="search" type="search" autocomplete="off" data-i18n-attr="placeholder:search.placeholder" placeholder="Search alerts, hosts, IPs, users…">
       </div>
       <div class="top-actions">
+        <button class="btn btn-primary btn-sm" id="addBtn" type="button">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
+          <span data-i18n="action.addAlert">Add alert</span>
+        </button>
         <button class="btn btn-ghost btn-sm" id="importBtn" type="button">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M5 18h14"/></svg>
           <span data-i18n="action.import">Import</span>
