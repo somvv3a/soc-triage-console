@@ -1,11 +1,13 @@
 # SOC Triage Console
 
-A browser-based SOC Level 1 triage workbench: alert inbox, enrichment, explainable
-verdicts, analyst decisions, reports and tickets.
+A working SOC Level 1 triage console: alert inbox, enrichment, explainable verdicts,
+analyst decisions, reports and tickets. It starts empty and fills with the alerts you
+add by hand or import, so it behaves like a tool rather than a fixed showcase.
 
 - **Live:** https://somvv3a.github.io/soc-triage-console/
 - Static site. No build step, no server, no account.
 - Each visitor's queue, decisions and notes are stored in their own browser (localStorage).
+- The scoring rules and the local intel table are documented inside the app, under Rules & intel.
 
 ## Files
 
@@ -17,7 +19,7 @@ index.html     app shell
 app.css        design tokens, layout, components, RTL, responsive rules
 app.js         routing, events, import/export, keyboard shortcuts
 i18n.js        English + Arabic strings, RTL helpers
-data.js        15 sample alerts, asset/user context, threat-intel table
+data.js        starter examples (opt-in), asset/user context, threat-intel table
 triage.js      the scoring engine (every point attributable to a signal)
 store.js       persistence, import parsing, CSV/JSON export, dashboard stats
 report.js      report and ticket text builders
