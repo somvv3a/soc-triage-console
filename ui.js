@@ -80,7 +80,6 @@ export function dashboard(state){
   return `
   <div class="page-head">
     <div>
-      <p class="eyebrow">${t('dash.title')}</p>
       <h1>${t('dash.title')}</h1>
       <p class="sub">${t('dash.sub')}</p>
     </div>
@@ -194,7 +193,6 @@ export function inbox(state, filters){
   return `
   <div class="page-head">
     <div>
-      <p class="eyebrow">${t('nav.inbox')}</p>
       <h1>${t('inbox.title')}</h1>
       <p class="sub">${t('inbox.sub')}</p>
     </div>
@@ -393,7 +391,6 @@ export function guide(){
   return `
   <div class="page-head">
     <div>
-      <p class="eyebrow">${t('nav.guide')}</p>
       <h1>${t('guide.title')}</h1>
       <p class="sub">${t('guide.sub')}</p>
     </div>
