@@ -3,17 +3,62 @@
 import { buildSampleAlerts, SEED_DECISIONS } from './data.js';
 import { triage, severityOf, verdictOf } from './triage.js';
 
-const KEY = 'soc-triage-console-v1';
+const KEY = 'soc-triage-console-v2';
 
 export function freshState(lang = 'en'){
   const now = Date.now();
   return {
-    version: 1,
+    version: 2,
     lang,
-    alerts: buildSampleAlerts(now),
-    decisions: structuredClone(SEED_DECISIONS),
+    alerts: [],
+    decisions: {},
     updatedAt: new Date(now).toISOString(),
   };
+}
+
+/* Starter examples are opt-in from Rules & intel, never loaded on first open. */
+export function starterState(state){
+  const now = Date.now();
+  return {
+    ...state,
+    alerts: buildSampleAlerts(now),
+    decisions: structuredClone(SEED_DECISIONS),
+  };
+}
+
+export function nextAlertId(alerts){
+  let max = 1000;
+  for (const a of alerts){
+    const m = /^ALT-(\d+)$/.exec(a.id || '');
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `ALT-${max + 1}`;
+}
+
+/* Builds an alert from the manual entry form. Same shape as an imported one,
+   so it goes through exactly the same triage path. */
+export function createAlert(input, alerts){
+  const alert = {
+    id: nextAlertId(alerts),
+    ts: input.ts ? new Date(input.ts).toISOString() : new Date().toISOString(),
+    source: (input.source || '').trim() || 'Manual entry',
+    title: (input.title || '').trim() || 'Untitled alert',
+    desc: (input.desc || '').trim(),
+    kind: input.kind || 'service-account',
+    host: (input.host || '').trim(),
+    user: (input.user || '').trim(),
+    process: (input.process || '').trim(),
+    srcIp: (input.srcIp || '').trim(),
+    dstIp: (input.dstIp || '').trim(),
+    domain: (input.domain || '').trim(),
+    hash: (input.hash || '').trim(),
+    url: (input.url || '').trim(),
+    count: Math.max(1, Number(input.count) || 1),
+    technique: input.technique || null,
+    sample: false,
+    manual: true,
+  };
+  return alert;
 }
 
 export function loadState(){
