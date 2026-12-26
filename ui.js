@@ -26,7 +26,27 @@ function titleOf(alert){
 function descOf(alert){
   return getLang() === 'ar' && alert.descAr ? alert.descAr : alert.desc;
 }
+const KIND_LABELS = {
+  'ransomware': ['Ransomware', 'برامج الفدية'],
+  'credential-dumping': ['Credential dumping', 'سرقة بيانات الاعتماد'],
+  'c2': ['Command and control (C2)', 'تحكم وقيادة (C2)'],
+  'bec': ['Business email compromise (BEC)', 'انتحال بريدي (BEC)'],
+  'exfil': ['Data exfiltration', 'تسريب بيانات'],
+  'dns-tunnel': ['DNS tunnelling', 'أنفاق DNS'],
+  'rdp-bruteforce': ['RDP brute force', 'تخمين RDP'],
+  'powershell': ['Script execution (PowerShell)', 'تنفيذ سكربت (PowerShell)'],
+  'cloud-root': ['Cloud root account', 'حساب جذر سحابي'],
+  'sqli': ['SQL injection', 'حقن SQL'],
+  'unsigned-binary': ['Unsigned binary', 'ملف غير موقّع'],
+  'phishing': ['Phishing', 'تصيّد'],
+  'bruteforce': ['Password brute force', 'تخمين كلمات المرور'],
+  'service-account': ['Service account misuse', 'إساءة استخدام حساب خدمة'],
+  'port-scan': ['Port scanning', 'مسح منافذ'],
+};
+
 function kindLabel(kind){
+  const pair = KIND_LABELS[kind];
+  if (pair) return L(pair[0], pair[1]);
   const s = String(kind || '').replace(/-/g, ' ');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
