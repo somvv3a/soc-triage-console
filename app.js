@@ -2,7 +2,7 @@
 
 import { setLang, getLang, t, isRTL, fmtNum } from './i18n.js';
 import { triage } from './triage.js';
-import { loadState, saveState, freshState, clearState, parseImport, toCSV, toJSON, computeStats } from './store.js';
+import { loadState, saveState, freshState, starterState, clearState, parseImport, createAlert, toCSV, toJSON, computeStats } from './store.js';
 import { buildReport, buildTicket, buildAllReports } from './report.js';
 import * as ui from './ui.js';
 
@@ -57,6 +57,7 @@ function route(){
   if (!parts.length) return { name: 'dashboard' };
   if (parts[0] === 'inbox') return { name: 'inbox' };
   if (parts[0] === 'guide') return { name: 'guide' };
+  if (parts[0] === 'rules') return { name: 'rules' };
   if (parts[0] === 'alert' && parts[1]) return { name: 'alert', id: decodeURIComponent(parts[1]) };
   return { name: 'dashboard' };
 }
@@ -66,6 +67,7 @@ function render(){
   let html = '';
   if (r.name === 'inbox') html = ui.inbox(state, filters);
   else if (r.name === 'guide') html = ui.guide();
+  else if (r.name === 'rules') html = ui.rules(state);
   else if (r.name === 'alert') html = ui.detail(state, r.id);
   else html = ui.dashboard(state);
 
@@ -95,8 +97,14 @@ function render(){
 
 function renderModal(){
   if (!modal){ modalRoot.innerHTML = ''; document.body.style.overflow = ''; return; }
-  modalRoot.innerHTML = ui.reportModal(state, modal.id, modal.tab);
+  modalRoot.innerHTML = modal.type === 'add'
+    ? ui.addAlertModal()
+    : ui.reportModal(state, modal.id, modal.tab);
   document.body.style.overflow = 'hidden';
+  if (modal.type === 'add'){
+    const first = document.getElementById('f-title');
+    if (first) setTimeout(() => first.focus(), 30);
+  }
 }
 
 /* ---------------- helpers ---------------- */
@@ -257,7 +265,10 @@ document.addEventListener('click', (ev) => {
   if (decideBtn){ decide(decideBtn.dataset.id, decideBtn.dataset.decide); return; }
 
   const reportBtn = ev.target.closest('[data-report]');
-  if (reportBtn){ modal = { id: reportBtn.dataset.report, tab: 'report' }; renderModal(); return; }
+  if (reportBtn){ modal = { type: 'report', id: reportBtn.dataset.report, tab: 'report' }; renderModal(); return; }
+
+  const actionBtn = ev.target.closest('[data-action]');
+  if (actionBtn){ runAction(actionBtn.dataset.action); return; }
 
   const tabBtn = ev.target.closest('[data-tab]:not([data-download-report])');
   if (tabBtn && modal){ modal.tab = tabBtn.dataset.tab; renderModal(); return; }
@@ -334,17 +345,66 @@ document.getElementById('exportBtn').addEventListener('click', (ev) => {
   menu.hidden = !menu.hidden;
 });
 
-document.getElementById('resetBtn').addEventListener('click', () => {
-  if (!confirm(getLang() === 'ar' ? 'استعادة البيانات التجريبية؟ القرارات والملاحظات الحالية ستُمسح.' : 'Restore the demo dataset? Current decisions and notes will be cleared.')) return;
-  clearState();
-  state = freshState(state.lang);
-  state.notes = {};
+function runAction(action){
+  if (action === 'add-alert'){
+    modal = { type: 'add' };
+    renderModal();
+    return;
+  }
+  if (action === 'import'){ fileInput.click(); return; }
+  if (action === 'export-json'){ runExport('json'); return; }
+  if (action === 'load-examples'){
+    if (state.alerts.length){
+      toast(t('rules.noExamples'), 'err');
+      return;
+    }
+    state = starterState(state);
+    saveState(state);
+    render();
+    toast(t('rules.loaded'));
+    return;
+  }
+  if (action === 'clear-data'){
+    const msg = getLang() === 'ar'
+      ? 'مسح كل التنبيهات والقرارات والملاحظات؟ لا يمكن التراجع.'
+      : 'Clear every alert, decision and note? This cannot be undone.';
+    if (!window.confirm(msg)) return;
+    clearState();
+    state = freshState(state.lang);
+    saveState(state);
+    filters.status = 'all'; filters.severity = 'all'; filters.source = 'all'; filters.q = '';
+    searchEl.value = '';
+    location.hash = '#/dashboard';
+    render();
+    toast(t('rules.cleared'));
+  }
+}
+
+document.getElementById('addBtn').addEventListener('click', () => {
+  modal = { type: 'add' };
+  renderModal();
+});
+
+document.addEventListener('submit', (ev) => {
+  const form = ev.target.closest('#newAlertForm');
+  if (!form) return;
+  ev.preventDefault();
+  const data = Object.fromEntries(new FormData(form).entries());
+  const errEl = document.getElementById('formError');
+  if (!String(data.title || '').trim()){
+    if (errEl) errEl.classList.add('show');
+    const titleEl = document.getElementById('f-title');
+    if (titleEl) titleEl.focus();
+    return;
+  }
+  const alert = createAlert(data, state.alerts);
+  state.alerts.push(alert);
   saveState(state);
-  filters.status = 'all'; filters.severity = 'all'; filters.source = 'all'; filters.q = '';
-  searchEl.value = '';
-  location.hash = '#/dashboard';
+  modal = null;
+  renderModal();
+  location.hash = `#/alert/${encodeURIComponent(alert.id)}`;
   render();
-  toast(t('toast.reset'));
+  toast(t('form.created', { id: alert.id }));
 });
 
 document.getElementById('langBtn').addEventListener('click', () => {
