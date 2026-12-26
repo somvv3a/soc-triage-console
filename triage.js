@@ -83,6 +83,9 @@ export function iocsFor(alert){
       : null;
     out.push({ type, value, intel: intel || null });
   };
+  if (alert.host) out.push({ type: 'host', value: alert.host, intel: null });
+  if (alert.user) out.push({ type: 'account', value: alert.user, intel: null });
+  if (alert.process) out.push({ type: 'process', value: alert.process, intel: null });
   push('ip', alert.srcIp);
   push('ip', alert.dstIp);
   push('domain', alert.domain);
