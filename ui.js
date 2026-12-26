@@ -1,18 +1,20 @@
 /* View rendering. Pure functions: state in, HTML string out. */
 
 import { t, getLang, fmtDateTime, fmtTime, fmtAgo, fmtNum, tacticName } from './i18n.js';
-import { triage } from './triage.js';
+import { triage, BASE_SCORE, WEIGHTS, VERDICT_BANDS, SEV_BANDS } from './triage.js';
 import { computeStats } from './store.js';
 import { donutSVG, areaSVG, barsHTML, legendHTML } from './charts.js';
 import { buildReport, buildTicket, groupFor, priorityFor } from './report.js';
+import { ASSETS, USERS, INTEL, SOURCES } from './data.js';
 
 export const SEV_COLOR = { critical: '#f87171', high: '#fb923c', medium: '#fbbf24', low: '#38bdf8', info: '#94a3b8' };
 const VERDICT_COLOR = { tp: '#ef4444', suspicious: '#fbbf24', fp: '#34d399' };
-const STATUS_COLOR = { new: '#60a5fa', review: '#fbbf24', escalated: '#f87171', closed: '#94a3b8' };
 
 export function esc(s){
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
+
+const L = (en, ar) => (getLang() === 'ar' ? ar : en);
 
 export function sevBadge(sev){ return `<span class="badge sev-${sev}">${t('sev.' + sev)}</span>`; }
 export function verdictBadge(v){ return `<span class="badge verdict-${v}">${t('verdict.' + v)}</span>`; }
@@ -23,6 +25,10 @@ function titleOf(alert){
 }
 function descOf(alert){
   return getLang() === 'ar' && alert.descAr ? alert.descAr : alert.desc;
+}
+function kindLabel(kind){
+  const s = String(kind || '').replace(/-/g, ' ');
+  return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
 function alertRow(a, tr, d){
@@ -49,10 +55,35 @@ function alertRow(a, tr, d){
   </tr>`;
 }
 
+function emptyCard({ title, line, primary = true }){
+  return `<section class="card empty-card">
+    <span class="empty-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7">
+        <path d="M4 5h16v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5z"/><path d="M4 13h4l1.5 2h5L16 13h4"/>
+      </svg>
+    </span>
+    <h2>${esc(title)}</h2>
+    <p>${esc(line)}</p>
+    <div class="empty-actions">
+      ${primary ? `<button class="btn btn-primary" type="button" data-action="add-alert">${t('action.addAlert')}</button>` : ''}
+      <button class="btn" type="button" data-action="import">${t('action.importFile')}</button>
+    </div>
+  </section>`;
+}
+
 /* ---------------- dashboard ---------------- */
 
 export function dashboard(state){
   const s = computeStats(state);
+
+  if (!state.alerts.length){
+    return `<div class="page-head"><div>
+      <h1>${t('dash.title')}</h1>
+      <p class="sub">${t('dash.sub')}</p>
+    </div></div>
+    ${emptyCard({ title: t('empty.dashTitle'), line: t('empty.dashLine') })}`;
+  }
+
   const sevSegments = ['critical', 'high', 'medium', 'low', 'info']
     .map(k => ({ label: t('sev.' + k), value: s.bySeverity[k], color: SEV_COLOR[k] }));
   const verdictItems = ['tp', 'suspicious', 'fp']
@@ -165,15 +196,23 @@ export function dashboard(state){
 /* ---------------- inbox ---------------- */
 
 export function inbox(state, filters){
+  if (!state.alerts.length){
+    return `<div class="page-head"><div>
+      <h1>${t('inbox.title')}</h1>
+      <p class="sub">${t('inbox.sub')}</p>
+    </div></div>
+    ${emptyCard({ title: t('empty.inboxTitle'), line: t('empty.inboxLine') })}`;
+  }
+
   const s = computeStats(state);
   const q = (filters.q || '').trim().toLowerCase();
 
-  let rows = s.rows.filter(r => {
+  const rows = s.rows.filter(r => {
     if (filters.status !== 'all' && r.status !== filters.status) return false;
     if (filters.severity !== 'all' && r.severity !== filters.severity) return false;
     if (filters.source !== 'all' && r.alert.source !== filters.source) return false;
     if (q){
-      const hay = [r.alert.id, r.alert.title, r.alert.host, r.alert.user, r.alert.srcIp, r.alert.dstIp, r.alert.domain, r.alert.source, r.alert.technique?.id]
+      const hay = [r.alert.id, r.alert.title, r.alert.titleAr, r.alert.host, r.alert.user, r.alert.srcIp, r.alert.dstIp, r.alert.domain, r.alert.source, r.alert.technique?.id]
         .join(' ').toLowerCase();
       if (!hay.includes(q)) return false;
     }
@@ -270,7 +309,7 @@ export function detail(state, id){
           ${sevBadge(tr.severity)}
           ${verdictBadge(verdict)}
           ${statusBadge(status)}
-          ${alert.sample ? `<span class="chip">${t('common.sample')}</span>` : ''}
+          <span class="chip">${esc(kindLabel(alert.kind))}</span>
         </div>
         <h1 style="margin-block-start:10px">${esc(titleOf(alert))}</h1>
         <p class="muted" style="margin-block-start:8px;font-size:13px">${esc(descOf(alert))}</p>
@@ -281,7 +320,7 @@ export function detail(state, id){
           <div class="fact"><dt>${t('common.user')}</dt><dd class="mono">${esc(alert.user || '—')}${user?.privileged ? ` <span class="badge no-dot sev-high" style="margin-inline-start:4px">${t('enrich.privileged')}</span>` : ''}</dd></div>
           <div class="fact"><dt>${t('common.count')}</dt><dd>${fmtNum(alert.count)}</dd></div>
           <div class="fact"><dt>${t('common.mitre')}</dt><dd>${alert.technique ? `${esc(alert.technique.id)} · ${esc(tacticName(alert.technique.tactic))}` : '—'}</dd></div>
-          ${alert.process ? `<div class="fact" style="grid-column:1/-1"><dt>Process</dt><dd class="mono">${esc(alert.process)}</dd></div>` : ''}
+          ${alert.process ? `<div class="fact" style="grid-column:1/-1"><dt>${t('form.process')}</dt><dd class="mono">${esc(alert.process)}</dd></div>` : ''}
         </dl>
       </section>
 
@@ -402,6 +441,7 @@ export function guide(){
     <section class="card card-pad">
       <h2 style="font-size:14px;margin-block-end:8px">${t('guide.engine')}</h2>
       <p class="muted" style="font-size:12.8px;line-height:1.65">${t('guide.engineBody')}</p>
+      <p style="margin-block-start:10px"><a href="#/rules" style="font-size:12.5px">${t('action.openRules')} →</a></p>
       <div class="callout" style="margin-block-start:12px">
         <span>${t('guide.shortcuts')}</span>
       </div>
@@ -413,6 +453,237 @@ export function guide(){
         <span>${t('app.privacy')}</span>
       </div>
     </section>
+  </div>`;
+}
+
+/* ---------------- rules & intel ---------------- */
+
+const SIGNALS = [
+  { w: WEIGHTS.maliciousIp, en: 'Source IP appears on the local intel table', ar: 'عنوان المصدر موجود في جدول المعلومات المحلي' },
+  { w: WEIGHTS.maliciousDest, en: 'Destination IP appears on the local intel table', ar: 'عنوان الوجهة موجود في جدول المعلومات المحلي' },
+  { w: WEIGHTS.tor, en: 'Traffic goes to a Tor exit node', ar: 'الاتصال يمر عبر عقدة خروج Tor' },
+  { w: WEIGHTS.domainMalicious, en: 'Domain is listed as malicious', ar: 'النطاق مصنّف خبيثاً' },
+  { w: WEIGHTS.domainSuspicious, en: 'Domain is listed as suspicious', ar: 'النطاق مصنّف مشبوهاً' },
+  { w: WEIGHTS.hashMalicious, en: 'File hash matches a known-bad sample', ar: 'بصمة الملف مطابقة لعينة خبيثة معروفة' },
+  { w: WEIGHTS.hashSuspicious, en: 'File hash matches a suspicious sample', ar: 'بصمة الملف مطابقة لعينة مشبوهة' },
+  { w: WEIGHTS.criticalAsset, en: 'Alert is on a critical asset', ar: 'التنبيه على أصل حرج' },
+  { w: WEIGHTS.highAsset, en: 'Alert is on a high-value asset', ar: 'التنبيه على أصل عالي الأهمية' },
+  { w: WEIGHTS.privileged, en: 'Account is privileged or a service account', ar: 'الحساب مميز الصلاحيات أو حساب خدمة' },
+  { w: WEIGHTS.offHours, en: 'Activity outside business hours (evenings, Fri, Sat)', ar: 'نشاط خارج ساعات العمل (مساءً، الجمعة، السبت)' },
+  { w: WEIGHTS.volumeHigh, en: '1,000 or more events in the window', ar: '١٠٠٠ حدث أو أكثر في النافذة' },
+  { w: WEIGHTS.volumeMid, en: '100 to 999 events in the window', ar: 'من ١٠٠ إلى ٩٩٩ حدثاً في النافذة' },
+  { w: WEIGHTS.correlation, en: 'Another alert on the same host or account within an hour (max +12)', ar: 'تنبيه آخر على نفس الجهاز أو الحساب خلال ساعة (بحد أقصى +١٢)' },
+  { w: WEIGHTS.authFail, en: 'Sender failed SPF or DMARC', ar: 'المرسل فشل في SPF أو DMARC' },
+  { w: WEIGHTS.failThenSuccess, en: 'Repeated failures followed by a success', ar: 'محاولات فاشلة متكررة تلتها نجاح' },
+  { w: WEIGHTS.ransomPattern, en: 'Files renamed to a ransom-note pattern', ar: 'ملفات أُعيدت تسميتها بنمط طلب فدية' },
+  { w: WEIGHTS.beacon, en: 'Regular beacon interval to one destination', ar: 'اتصال دوري منتظم إلى وجهة واحدة' },
+  { w: WEIGHTS.noMfa, en: 'Sign-in without multi-factor authentication', ar: 'تسجيل دخول بدون مصادقة متعددة العوامل' },
+  { w: WEIGHTS.scannerAllowlist, en: 'Source is the allowlisted vulnerability scanner', ar: 'المصدر هو فاحص الثغرات في القائمة المسموحة' },
+  { w: WEIGHTS.approvedSigner, en: 'Binary is signed by an approved corporate signer', ar: 'الملف موقّع من جهة معتمدة في الشركة' },
+];
+
+export function rules(state){
+  const base = Object.entries(BASE_SCORE).sort((a, b) => b[1] - a[1]);
+  const iocRows = (obj) => Object.entries(obj).map(([entry, v]) => `
+    <tr>
+      <td><code>${esc(entry.length > 34 ? entry.slice(0, 16) + '…' + entry.slice(-8) : entry)}</code></td>
+      <td>${esc(v.allowlist ? t('enrich.allowlisted') : t('enrich.' + (v.rep || 'clean')))}</td>
+      <td class="muted">${esc(v.label)}</td>
+    </tr>`).join('');
+
+  return `
+  <div class="page-head">
+    <div>
+      <h1>${t('rules.title')}</h1>
+      <p class="sub">${t('rules.sub')}</p>
+    </div>
+  </div>
+
+  <div class="rules-grid">
+    <section class="card">
+      <div class="card-head"><h2>${t('rules.baseTitle')}</h2><span class="hint">${t('rules.baseHint')}</span></div>
+      <div class="card-body">
+        <table class="doc-table">
+          <thead><tr><th>${t('rules.kindCol')}</th><th style="text-align:end">${t('rules.scoreCol')}</th></tr></thead>
+          <tbody>${base.map(([k, v]) => `<tr><td>${esc(kindLabel(k))}</td><td class="num">${v}</td></tr>`).join('')}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>${t('rules.thresholdsTitle')}</h2><span class="hint">${t('rules.signalsHint')}</span></div>
+      <div class="card-body">
+        <p class="muted" style="font-size:12.6px;line-height:1.65">${t('rules.thresholdsBody')}</p>
+        <div class="chip-row" style="margin-block-start:12px">
+          <span class="chip">${t('verdict.tp')} <code>≥ ${VERDICT_BANDS.tp}</code></span>
+          <span class="chip">${t('verdict.suspicious')} <code>${VERDICT_BANDS.suspicious}–${VERDICT_BANDS.tp - 1}</code></span>
+          <span class="chip">${t('verdict.fp')} <code>&lt; ${VERDICT_BANDS.suspicious}</code></span>
+        </div>
+        <h3 style="font-size:13px;margin-block-start:18px">${t('rules.confidenceTitle')}</h3>
+        <p class="muted" style="font-size:12.6px;line-height:1.65;margin-block-start:6px">${t('rules.confidenceBody')}</p>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-block-start:14px">
+    <div class="card-head"><h2>${t('rules.signalsTitle')}</h2><span class="hint">${t('rules.signalsHint')}</span></div>
+    <div class="card-body">
+      <table class="doc-table">
+        <thead><tr><th>${t('rules.signal')}</th><th style="text-align:end">${t('rules.weight')}</th></tr></thead>
+        <tbody>${SIGNALS.map(s => `<tr>
+          <td>${esc(L(s.en, s.ar))}</td>
+          <td class="num"><span class="weight-pill ${s.w > 0 ? 'pos' : s.w < 0 ? 'neg' : 'zero'}">${s.w > 0 ? '+' : ''}${s.w}</span></td>
+        </tr>`).join('')}</tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="rules-grid">
+    <section class="card">
+      <div class="card-head"><h2>${t('rules.intelTitle')}</h2><span class="hint">${t('rules.intelHint')}</span></div>
+      <div class="card-body">
+        <p class="muted" style="font-size:12.4px;line-height:1.6;margin-block-end:10px">${t('rules.intelNote')}</p>
+        <table class="doc-table">
+          <thead><tr><th>${t('rules.entry')}</th><th>${t('rules.rep')}</th><th>${t('rules.note')}</th></tr></thead>
+          <tbody>${iocRows(INTEL.ips)}${iocRows(INTEL.domains)}${iocRows(INTEL.hashes)}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>${t('rules.assetsTitle')}</h2><span class="hint">${t('rules.assetsHint')}</span></div>
+      <div class="card-body">
+        <table class="doc-table">
+          <thead><tr><th>${t('rules.assetCol')}</th><th>${t('rules.roleCol')}</th><th style="text-align:end">${t('rules.critCol')}</th></tr></thead>
+          <tbody>
+            ${Object.entries(ASSETS).map(([name, a]) => `<tr>
+              <td><code>${esc(name)}</code></td>
+              <td class="muted">${esc(getLang() === 'ar' ? a.roleAr : a.role)}</td>
+              <td class="num">${esc(t('sev.' + a.criticality))}</td>
+            </tr>`).join('')}
+            ${Object.entries(USERS).filter(([, u]) => u.privileged).map(([name, u]) => `<tr>
+              <td><code>${esc(name)}</code></td>
+              <td class="muted">${esc(u.dept)} · ${t('enrich.privileged')}</td>
+              <td class="num">${esc(t('sev.high'))}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <div class="rules-grid">
+    <section class="card card-pad">
+      <h2 style="font-size:14px;margin-block-end:8px">${t('rules.dataTitle')}</h2>
+      <p class="muted" style="font-size:12.6px;line-height:1.65">${t('rules.dataBody')}</p>
+      <div class="decision-bar" style="margin-block-start:12px">
+        <button class="btn btn-sm" type="button" data-action="export-json">${t('export.json')}</button>
+        <button class="btn btn-sm btn-danger" type="button" data-action="clear-data">${t('action.clearData')}</button>
+      </div>
+    </section>
+
+    <section class="card card-pad">
+      <h2 style="font-size:14px;margin-block-end:8px">${t('rules.examplesTitle')}</h2>
+      <p class="muted" style="font-size:12.6px;line-height:1.65">${t('rules.examplesBody')}</p>
+      <p style="margin-block-start:12px"><button class="quiet-link" type="button" data-action="load-examples">${t('action.loadExamples')}</button></p>
+    </section>
+  </div>
+
+  <section class="card card-pad" style="margin-block-start:14px">
+    <h2 style="font-size:14px;margin-block-end:8px">${t('rules.limitTitle')}</h2>
+    <p class="muted" style="font-size:12.6px;line-height:1.65">${t('rules.limitBody')}</p>
+  </section>`;
+}
+
+/* ---------------- new alert form ---------------- */
+
+export function addAlertModal(){
+  const kinds = Object.keys(BASE_SCORE).sort();
+  const now = new Date();
+  const localNow = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+
+  return `<div class="modal-backdrop" data-close-modal>
+    <div class="modal" role="dialog" aria-modal="true" aria-label="${t('form.title')}">
+      <div class="modal-head">
+        <h2>${t('form.title')}</h2>
+        <button class="icon-btn" type="button" data-close-modal aria-label="${t('action.close')}">✕</button>
+      </div>
+      <form id="newAlertForm" novalidate>
+        <div class="modal-body">
+          <p class="muted" style="font-size:12.5px;margin-block-end:14px">${t('form.subtitle')}</p>
+          <div class="form-grid">
+            <div class="field full">
+              <label for="f-title">${t('form.titleLabel')}</label>
+              <input id="f-title" name="title" type="text" placeholder="${t('form.titlePh')}" autocomplete="off">
+            </div>
+            <div class="field full">
+              <label for="f-desc">${t('form.desc')}</label>
+              <textarea id="f-desc" name="desc" placeholder="${t('form.descPh')}"></textarea>
+            </div>
+            <div class="field">
+              <label for="f-source">${t('form.source')}</label>
+              <input id="f-source" name="source" type="text" list="sourceList" placeholder="EDR" autocomplete="off">
+              <datalist id="sourceList">${SOURCES.map(s => `<option value="${esc(s)}"></option>`).join('')}</datalist>
+            </div>
+            <div class="field">
+              <label for="f-kind">${t('form.kind')} <span class="opt">· ${t('form.kindHint')}</span></label>
+              <select id="f-kind" name="kind">
+                ${kinds.map(k => `<option value="${k}">${esc(kindLabel(k))}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-host">${t('form.host')}</label>
+              <input id="f-host" name="host" type="text" placeholder="FIN-WS-014" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="f-user">${t('form.user')}</label>
+              <input id="f-user" name="user" type="text" placeholder="m.alqahtani" autocomplete="off">
+            </div>
+            <div class="field full">
+              <label for="f-process">${t('form.process')}</label>
+              <input id="f-process" name="process" type="text" placeholder="winword.exe → powershell.exe -enc …" autocomplete="off">
+            </div>
+
+            <div class="full" style="border-block-start:1px solid var(--line);margin-block:4px"></div>
+            <div class="full"><span class="eyebrow" style="font-size:10.5px">${t('form.indicators')}</span></div>
+
+            <div class="field">
+              <label for="f-srcip">${t('form.srcIp')}</label>
+              <input id="f-srcip" name="srcIp" type="text" inputmode="text" placeholder="185.220.101.47" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="f-dstip">${t('form.dstIp')}</label>
+              <input id="f-dstip" name="dstIp" type="text" placeholder="10.10.8.21" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="f-domain">${t('form.domain')}</label>
+              <input id="f-domain" name="domain" type="text" placeholder="microsoft-login-secure.com" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="f-hash">${t('form.hash')}</label>
+              <input id="f-hash" name="hash" type="text" placeholder="sha256…" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="f-url">${t('form.url')}</label>
+              <input id="f-url" name="url" type="text" placeholder="https://…" autocomplete="off">
+            </div>
+            <div class="field">
+              <label for="f-count">${t('form.count')}</label>
+              <input id="f-count" name="count" type="number" min="1" value="1">
+            </div>
+            <div class="field">
+              <label for="f-time">${t('form.time')}</label>
+              <input id="f-time" name="ts" type="datetime-local" value="${localNow}">
+            </div>
+          </div>
+          <p class="form-error" id="formError">${t('form.errTitle')}</p>
+        </div>
+        <div class="modal-foot">
+          <button class="btn btn-ghost" type="button" data-close-modal>${t('action.cancel')}</button>
+          <button class="btn btn-primary" type="submit">${t('action.create')}</button>
+        </div>
+      </form>
+    </div>
   </div>`;
 }
 
